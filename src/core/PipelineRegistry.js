@@ -1,4 +1,4 @@
-import { BlendFactor } from './GPUEnums.js';
+import { BlendFactor, formatHasDepth, formatHasStencil } from './GPUEnums.js';
 
 // PipelineRegistry: the renderer's GPURenderPipelines, derived, never built by hand.
 // It builds each pipeline on first request and hands every later asker the same
@@ -108,15 +108,32 @@ export class PipelineRegistry {
             };
         }
 
-        if (passInfo.depthFormat) {
-            descriptor.depthStencil = {
-                format: passInfo.depthFormat,
-                depthWriteEnabled: s.depthWrite,
-                depthCompare: s.depthCompare ?? (s.depthTest ? 'less' : 'always'),
-                depthBias: s.depthBias,
-                depthBiasSlopeScale: s.depthBiasSlopeScale,
-                depthBiasClamp: s.depthBiasClamp,
-            };
+        const format = passInfo.depthFormat;
+        if (format) {
+            const ds = (descriptor.depthStencil = { format });
+            // a stencil8 pass has no depth: depth state there is a validation error
+            if (formatHasDepth(format)) {
+                ds.depthWriteEnabled = s.depthWrite;
+                ds.depthCompare = s.depthCompare ?? (s.depthTest ? 'less' : 'always');
+                ds.depthBias = s.depthBias;
+                ds.depthBiasSlopeScale = s.depthBiasSlopeScale;
+                ds.depthBiasClamp = s.depthBiasClamp;
+            }
+        }
+        if (s.stencilFront || s.stencilBack) {
+            if (formatHasStencil(format)) {
+                const ds = descriptor.depthStencil;
+                // one face given: both faces use it
+                ds.stencilFront = s.stencilFront ?? s.stencilBack;
+                ds.stencilBack = s.stencilBack ?? s.stencilFront;
+                if (s.stencilReadMask !== undefined) ds.stencilReadMask = s.stencilReadMask;
+                if (s.stencilWriteMask !== undefined) ds.stencilWriteMask = s.stencilWriteMask;
+            } else {
+                // e.g. a stencil-masked mesh also drawn into a shadow map: draw it unmasked
+                console.warn(
+                    `[pipeline-registry] mesh '${mesh.label}' has stencil state but the pass's depth format (${format ?? 'none'}) has no stencil — drawn without it. Use new Renderer({ stencil: true }) or a RenderTarget with depthFormat 'depth24plus-stencil8'.`
+                );
+            }
         }
         return descriptor;
     }
@@ -255,6 +272,12 @@ const STATE_DEFAULTS = {
     topology: 'triangle-list',
     blending: undefined,
     writeMask: undefined,
+    // GPUStencilFaceState ({ compare, failOp, depthFailOp, passOp }); one alone
+    // serves both faces. The reference is Mesh.stencilRef: pass state, not pipeline.
+    stencilFront: undefined,
+    stencilBack: undefined,
+    stencilReadMask: undefined, // spec default 0xffffffff
+    stencilWriteMask: undefined,
 };
 
 // explicit `undefined` keeps the default, like the old destructuring defaults
@@ -284,6 +307,10 @@ function stateKey(state) {
             s.topology,
             s.blending ?? null,
             s.writeMask ?? null,
+            s.stencilFront ?? null,
+            s.stencilBack ?? null,
+            s.stencilReadMask ?? null,
+            s.stencilWriteMask ?? null,
         ]);
         _stateKeys.set(state, key);
     }
@@ -304,6 +331,7 @@ function describeState(s) {
     if (s.cullMode !== 'back') parts.push(`cull-${s.cullMode}`);
     if (s.topology !== 'triangle-list') parts.push(s.topology);
     if (s.writeMask === 0) parts.push('no-color-write');
+    if (s.stencilFront || s.stencilBack) parts.push('stencil');
     return parts;
 }
 

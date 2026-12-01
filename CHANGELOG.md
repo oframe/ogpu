@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Stencil buffering.** `new Renderer({ stencil: true })` (or a RenderTarget with a stencil
+  `depthFormat`), Mesh `state.stencilFront` / `stencilBack` and `mesh.stencilRef`. Example:
+  `?src=stencil`.
+
 ## 0.20.1
 
 The canvas is sized before `ready` resolves, closing a boot race that left apps reading a
@@ -607,7 +615,7 @@ unchanged within noise. Screenshots of every example match 0.10.1.
 ### Added
 
 - **Scissor testing** (also released on the 0.8 line as 0.8.1). `node.scissor = { x, y, width,
-  height }` on any `Transform` clips it and its subtree; nested scissors intersect, and a draw
+height }` on any `Transform` clips it and its subtree; nested scissors intersect, and a draw
   clipped to nothing is skipped. Units are attachment pixels (device px on the canvas, texels
   on a RenderTarget), origin top-left; rects are rounded and clamped to the target, and a
   scissor with a non-finite field is ignored with one warning. `setScissorRect` is only issued

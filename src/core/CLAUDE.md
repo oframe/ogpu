@@ -259,6 +259,40 @@ sticky pass state: the renderer only calls `setScissorRect` when the resolved
 rect changes, so a scene without scissors costs no extra calls. It applies to
 `render()` only, not to `blit`/fullscreen passes, which set their own state.
 
+## Stencil — pipeline state + a per-mesh reference
+
+A pass has stencil only if its depth attachment format does: the canvas with
+`new Renderer({ stencil: true })` (depth24plus-stencil8; `renderer.depthFormat`),
+a RenderTarget with `depthTexture: true, depthFormat: 'depth24plus-stencil8'`
+(or `depth32float-stencil8`, feature-gated, or `stencil8`). The pass descriptors
+set depth ops only on formats with depth and stencil ops only on formats with
+stencil (`_depthStencilAttachment`; the spec rejects ops for a missing aspect,
+so the old depth-only descriptor failed on any stencil format). `render()`
+takes `stencilLoadOp` / `stencilStoreOp` / `stencilClearValue` ('clear',
+'store', 0).
+
+The test and ops are `state.stencilFront` / `stencilBack` (GPUStencilFaceState;
+one alone serves both faces) plus `stencilReadMask` / `stencilWriteMask` — in
+the pipeline key, frozen with the state. The **reference** is `mesh.stencilRef`:
+`setStencilReference` is pass state, so one pipeline serves every reference and
+changing it builds nothing. Every stencil format is 8-bit: a reference above
+255 keeps its low 8 bits (256 acts as 0; warns once per mesh), and a negative
+or non-finite one throws on assignment (`setStencilReference` would throw
+mid-pass, EnforceRange); `stencilClearValue` above 255 warns the same way.
+Mesh.draw sets it only for stencil meshes and only when it differs from the
+BoundState's (a pass starts at 0; `executeBundles` keeps it). A stencil mesh
+drawn into a pass without stencil (a shadow map, say) draws unmasked, with a
+warning per pipeline. Bundle encoders have no `setStencilReference`:
+RenderBundleGroup meshes replay at the pass's 0 (warns once on another value).
+
+Order is the app's: mask writers (`writeMask: 0, depthWrite: false`, a 'replace'
+passOp) must draw before the meshes that test them — give them a lower
+`renderOrder` in the opaque bucket. Sampling a depth-stencil texture needs a
+view with `aspect: 'depth-only'`. Two paths still assume depth24plus:
+`RenderPipeline`'s default `depthStencil: {}` (give it `format:
+renderer.depthFormat` to draw into a stencil pass) and `blit`'s `depthView`
+(depth ops only: don't hand it a stencil attachment). `examples/stencil/`.
+
 ## Mesh / Shader / state — who owns what
 
 `Shader` = module + reflected interface (`defs`, `uniforms` struct,

@@ -1036,6 +1036,14 @@ export interface MeshState {
     topology?: GPUPrimitiveTopology;
     blending?: BlendingOptions;
     writeMask?: GPUColorWriteFlags;
+    /** Stencil test/ops; one face alone serves both. Needs a pass whose depth format
+     * has stencil (Renderer `stencil: true`, or a stencil RenderTarget depthFormat),
+     * else ignored with a warning. The reference is `Mesh.stencilRef`. */
+    stencilFront?: GPUStencilFaceState;
+    stencilBack?: GPUStencilFaceState;
+    /** spec default 0xffffffff */
+    stencilReadMask?: number;
+    stencilWriteMask?: number;
 }
 
 export interface MeshOptions {
@@ -1048,6 +1056,8 @@ export interface MeshOptions {
     manualRender?: boolean;
     renderOrder?: number;
     frustumCulled?: boolean;
+    /** Stencil reference for state.stencilFront/stencilBack (default 0). */
+    stencilRef?: number;
 }
 
 export interface DrawArgs {
@@ -1088,6 +1098,10 @@ export class Mesh extends Transform {
     manualRender: boolean;
     renderOrder: number;
     frustumCulled: boolean;
+    /** Set per draw (setStencilReference): changing it builds no pipeline. Recorded
+     * (RenderBundleGroup) meshes replay with 0. 0..255 (8-bit stencil): above that
+     * only the low 8 bits are kept (warns once); negative or non-finite throws. */
+    stencilRef: number;
     geometry: Geometry;
     shader: Shader;
     /** Frozen on assignment. */
@@ -1377,6 +1391,8 @@ export interface RendererOptions {
     dpr?: number | null;
     transparent?: boolean;
     depth?: boolean;
+    /** Canvas depth texture as depth24plus-stencil8 (default false: depth24plus). */
+    stencil?: boolean;
     /** Starting byte size of the engine's PerDrawBuffer (default 1 MiB); it doubles when full. */
     perDrawSize?: number;
 }
@@ -1390,6 +1406,10 @@ export interface RenderOptions {
     storeOp?: GPUStoreOp;
     depthLoadOp?: GPULoadOp;
     depthStoreOp?: GPUStoreOp;
+    /** Stencil ops, used only when the depth attachment has stencil. Defaults 'clear', 'store', 0. */
+    stencilLoadOp?: GPULoadOp;
+    stencilStoreOp?: GPUStoreOp;
+    stencilClearValue?: number;
     timing?: boolean;
     /** Chain multiple passes into one submit; the caller owns finish/submit. */
     encoder?: GPUCommandEncoder | null;
@@ -1421,6 +1441,9 @@ export class Renderer {
     height: number;
     perDrawSize: number;
     depth: boolean;
+    /** Canvas depth format: depth24plus, or depth24plus-stencil8 with `stencil: true`.
+     * Sample a stencil one through a view with aspect 'depth-only'. */
+    depthFormat: GPUTextureFormat;
     transparent: boolean;
     clearColor: ClearColor;
     time: number;

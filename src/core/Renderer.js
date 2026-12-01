@@ -5,7 +5,7 @@ import { getPromise } from '@utils/utils';
 import { PerDrawBuffer, CAMERA_SIZE, OBJECT_SIZE, TIME_SIZE, TIME_BINDING_SIZE } from './PerDrawBuffer.js';
 import { PipelineRegistry } from './PipelineRegistry.js';
 import { BoundState, bindPassGroups } from './Mesh.js';
-import { TextureFormat, AlphaMode } from './GPUEnums.js';
+import { TextureFormat, AlphaMode, formatHasDepth, formatHasStencil } from './GPUEnums.js';
 import { FullscreenTriangle } from './primitives/FullscreenTriangle.js';
 import { Quad } from './primitives/Quad.js';
 
@@ -14,7 +14,9 @@ const _scissor = { x: 0, y: 0, width: 0, height: 0 }; // reused per draw, consum
 const tempVec3 = /* @__PURE__ */ new Vec3(0, 0, 0);
 
 export class Renderer {
-    constructor({ canvas = null, dpr = null, transparent = false, depth = true, perDrawSize = 1 << 20 } = {}) {
+    // stencil: the canvas depth texture is depth24plus-stencil8, so meshes can use
+    // state.stencilFront/stencilBack + stencilRef when drawn to the canvas
+    constructor({ canvas = null, dpr = null, transparent = false, depth = true, stencil = false, perDrawSize = 1 << 20 } = {}) {
         this.canvas = canvas;
         // cap on the canvas's px per CSS px; null = the display's own grid (render resolution is
         // then the app's: targets at canvas × scale, the last pass resamples). ?dpr=1.5 overrides.
@@ -25,6 +27,7 @@ export class Renderer {
         this.perDrawSize = perDrawSize;
 
         this.depth = depth;
+        this.depthFormat = stencil ? TextureFormat.DEPTH24PLUS_STENCIL8 : TextureFormat.DEPTH24PLUS;
         this.transparent = transparent;
         this.setClearColor();
 
@@ -360,7 +363,7 @@ export class Renderer {
 
         this.depthTexture = this.gpu.device.createTexture({
             size: [this.gpu.canvas.width, this.gpu.canvas.height],
-            format: TextureFormat.DEPTH24PLUS,
+            format: this.depthFormat,
             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
         });
         this._depthView = null;
@@ -796,7 +799,8 @@ export class Renderer {
     // Attachments for a RenderTarget/MRT draw: one color attachment per target
     // texture — with MSAA the multisampled texture is the view and the plain one
     // is the resolve target. Depth only if the target owns a depth texture.
-    _targetPassDescriptor(target, { loadOp, storeOp, depthLoadOp, depthStoreOp }) {
+    _targetPassDescriptor(target, ops) {
+        const { loadOp, storeOp } = ops;
         const msaa = target.msaaTextures.length > 0;
 
         const colorAttachments = [];
@@ -815,18 +819,36 @@ export class Renderer {
 
         return {
             colorAttachments,
-            depthStencilAttachment: {
-                view: target?.depthView?.(),
-                depthClearValue: 1.0,
-                depthLoadOp,
-                depthStoreOp,
-            },
+            depthStencilAttachment: this._depthStencilAttachment(target.depthView(), target.depthTexture.format, ops),
         };
+    }
+
+    // Depth ops only on a format with depth, stencil ops only on one with stencil:
+    // the spec rejects either kind on a format without that aspect.
+    _depthStencilAttachment(view, format, ops) {
+        const attachment = { view };
+        if (formatHasDepth(format)) {
+            attachment.depthClearValue = 1.0;
+            attachment.depthLoadOp = ops.depthLoadOp;
+            attachment.depthStoreOp = ops.depthStoreOp;
+        }
+        if (formatHasStencil(format)) {
+            // the spec keeps the low 8 bits (every stencil format is 8-bit)
+            if (ops.stencilClearValue > 0xff && !this._warnedStencilClear) {
+                this._warnedStencilClear = true;
+                console.warn(`[renderer] stencilClearValue ${ops.stencilClearValue} is beyond the 8-bit stencil — it clears to ${ops.stencilClearValue & 0xff}`);
+            }
+            attachment.stencilClearValue = ops.stencilClearValue;
+            attachment.stencilLoadOp = ops.stencilLoadOp;
+            attachment.stencilStoreOp = ops.stencilStoreOp;
+        }
+        return attachment;
     }
 
     // Attachments for a direct draw into the currently bound canvas, with the
     // engine-owned depth texture.
-    _canvasPassDescriptor({ loadOp, storeOp, depthLoadOp, depthStoreOp }) {
+    _canvasPassDescriptor(ops) {
+        const { loadOp, storeOp } = ops;
         // size against the BOUND canvas, not this.width/height — those track the
         // default canvas only (see setContext).
         const { width, height } = this.gpu.canvas;
@@ -849,12 +871,7 @@ export class Renderer {
         // an attachment with an undefined view fails validation.
         if (this.depthTexture) {
             this._depthView ??= this.depthTexture.createView();
-            renderPassDescriptor.depthStencilAttachment = {
-                view: this._depthView,
-                depthClearValue: 1.0,
-                depthLoadOp,
-                depthStoreOp,
-            };
+            renderPassDescriptor.depthStencilAttachment = this._depthStencilAttachment(this._depthView, this.depthTexture.format, ops);
         }
 
         return renderPassDescriptor;
@@ -918,7 +935,7 @@ export class Renderer {
     // Optional — without it, pipelines compile synchronously on first draw.
     compile({ scene, target = null } = {}) {
         if (!this.isReady) return Promise.resolve();
-        const passInfo = target ? this._targetPassInfo(target) : this._canvasPassInfo(this.depth ? TextureFormat.DEPTH24PLUS : null);
+        const passInfo = target ? this._targetPassInfo(target) : this._canvasPassInfo(this.depth ? this.depthFormat : null);
         const pending = [];
         scene.traverse((node) => {
             if (node.shader && node.geometry) {
@@ -942,6 +959,10 @@ export class Renderer {
         storeOp = 'store',
         depthLoadOp = 'clear',
         depthStoreOp = 'store',
+        // used only when the depth attachment has a stencil aspect
+        stencilLoadOp = 'clear',
+        stencilStoreOp = 'store',
+        stencilClearValue = 0,
         timing = false,
         encoder = null,
         frustumCull = true,
@@ -975,7 +996,7 @@ export class Renderer {
                 scene?.updateMatrixWorld?.();
             }
 
-            const ops = { loadOp, storeOp, depthLoadOp, depthStoreOp };
+            const ops = { loadOp, storeOp, depthLoadOp, depthStoreOp, stencilLoadOp, stencilStoreOp, stencilClearValue };
             const renderPassDescriptor = target ? this._targetPassDescriptor(target, ops) : this._canvasPassDescriptor(ops);
 
             // after the descriptor: it may (re)create the bound canvas's depth texture

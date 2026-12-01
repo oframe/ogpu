@@ -175,6 +175,12 @@ export class RenderBundleGroup extends Transform {
                 skipped.push(mesh); // reported by the registry
                 continue;
             }
+            if (mesh._stencil && mesh.stencilRef !== 0 && !this._stencilRefWarned) {
+                this._stencilRefWarned = true;
+                console.warn(
+                    `[render-bundle-group ${this.label}] mesh '${mesh.label}' has stencilRef ${mesh.stencilRef}, but a bundle can't set the reference — recorded meshes replay with 0. Draw it live instead.`
+                );
+            }
             if (bound.pipeline !== pipeline) {
                 encoder.setPipeline(pipeline);
                 bound.pipeline = pipeline;

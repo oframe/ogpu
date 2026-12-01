@@ -32,10 +32,9 @@ export class RenderTarget {
         this.sampleCount = sampleCount;
         // color=false -> depth-only target (shadow maps): no color attachment,
         // just a sampleable depth texture in depthFormat.
-        // depth-only. A combined depth+stencil format (depth24plus-stencil8,
-        // depth32float-stencil8) creates fine here, but Renderer's depthStencilAttachment
-        // only sets depth load/store ops — wire stencilLoadOp/stencilStoreOp +
-        // pipeline stencil state when an actual stencil pass needs it.
+        // A stencil format (depth24plus-stencil8, depth32float-stencil8, stencil8)
+        // gives meshes drawn into it state.stencilFront/stencilBack + stencilRef;
+        // render()'s stencilLoadOp/stencilStoreOp/stencilClearValue set its ops.
         this.color = color;
         this.depthFormat = depthFormat;
 

@@ -134,6 +134,11 @@ export const TextureFormat = Object.freeze({
 
 // ═══════════════════════════════ VERTEX FORMATS ═══════════════════════════════
 // GPUVertexFormat
+// Aspects of a depth/stencil format: an attachment or pipeline sets depth ops only
+// on formats with depth, stencil ops only on formats with stencil (spec-enforced)
+export const formatHasStencil = (format) => !!format && format.includes('stencil8');
+export const formatHasDepth = (format) => !!format && format.startsWith('depth');
+
 export const VertexFormat = Object.freeze({
     UINT8: 'uint8',
     UINT8X2: 'uint8x2',

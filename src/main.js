@@ -22,6 +22,7 @@ import { ComputeFrustumCulling } from '@examples/computefrustumculling/ComputeFr
 import { SceneGraph } from '@examples/scenegraph/SceneGraph';
 import { HighMeshCount } from '@examples/highmeshcount/HighMeshCount';
 import { RenderBundle } from '@examples/renderbundle/RenderBundle';
+import { Stencil } from '@examples/stencil/Stencil';
 import { SortTransparency } from '@examples/sorttransparency/SortTransparency';
 import { FeedbackTrails } from '@examples/feedback/Feedback';
 import { MSAA } from '@examples/msaa/MSAA';
@@ -54,6 +55,7 @@ const views = {
     scenegraph: () => new SceneGraph(),
     highmeshcount: () => new HighMeshCount(),
     renderbundle: () => new RenderBundle(),
+    stencil: () => new Stencil(),
     sorttransparency: () => new SortTransparency(),
     feedback: () => new FeedbackTrails(),
     msaa: () => new MSAA(),
@@ -116,6 +118,7 @@ function renderLanding() {
         { view: 'feedback', label: 'Feedback Trails', folder: 'feedback' },
         { view: 'multicanvas', label: 'Multiple Canvases', folder: 'multicanvas' },
         { view: 'shadowmapping', label: 'Shadow Maps', folder: 'shadowmapping' },
+        { view: 'stencil', label: 'Stencil Buffer', folder: 'stencil' },
         { section: 'Loaders' },
         { view: 'gltf', label: 'Load glTF', folder: 'gltf' },
         { section: 'Animation' },

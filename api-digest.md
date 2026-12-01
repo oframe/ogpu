@@ -39,6 +39,8 @@ Terse public-surface index of `src/` for navigation: read a file’s API without
   - destroy()
 
 ### src/core/GPUEnums.js
+- fn `formatHasStencil(format)`
+- fn `formatHasDepth(format)`
 - const `TextureFormat`, `VertexFormat`, `AlphaMode`, `BlendFactor`, `BlendOperation`, `CompareFunction`, `StencilOperation`, `PrimitiveTopology`, `FrontFace`, `CullMode`, `IndexFormat`, `VertexStepMode`, `LoadOp`, `StoreOp`, `AddressMode`, `FilterMode`, `MipmapFilterMode`, `TextureDimension`, `TextureViewDimension`, `TextureAspect`, `BufferBindingType`, `SamplerBindingType`, `TextureSampleType`, `StorageTextureAccess`, `AutoLayoutMode`, `CanvasToneMappingMode`, `QueryType`, `PowerPreference`, `BufferMapState`, `DeviceLostReason`, `ErrorFilter`, `CompilationMessageType`, `PipelineErrorReason`, `FeatureName`
 
 ### src/core/Geometry.js
@@ -112,7 +114,7 @@ Terse public-surface index of `src/` for navigation: read a file’s API without
 
 ### src/core/Renderer.js
 - **class Renderer**
-  - constructor({ canvas = null, dpr = null, transparent = false, depth = true, perDrawSize = 1 << 20 } =…)
+  - constructor({ canvas = null, dpr = null, transparent = false, depth = true, stencil = false, perDrawS…)
   - initDevice()
   - init(device)
   - createDepthTexture()
@@ -642,6 +644,18 @@ Terse public-surface index of `src/` for navigation: read a file’s API without
 - **class SortTransparency**
   - constructor()
   - init()
+
+### examples/stencil/Stencil.js
+- **class Stencil**
+  - constructor()
+  - init()
+  - mesh(label, geometry, color, { state = PLAIN, renderOrder = 0, stencilRef = 0 } = {})
+  - buildFrame()
+  - buildWindows()
+  - buildWorlds()
+  - applyStencil()
+  - buildStencilView()
+  - stencilBindGroup()
 
 ### examples/textures/Textures.js
 - **class Textures**

@@ -13,7 +13,7 @@ const _offsets = [0, 0]; // group(1) dynamic offsets: camera slot, object slot
 // `shader`, `state` and `bindGroups` are all swappable; bind groups belong to
 // the shader, so a new shader needs new bind groups.
 export class Mesh extends Transform {
-    constructor({ label = 'mesh', geometry, shader, state = NO_STATE, bindGroups = [], manualRender = false, renderOrder = 0, frustumCulled = true, ...rest } = {}) {
+    constructor({ label = 'mesh', geometry, shader, state = NO_STATE, bindGroups = [], manualRender = false, renderOrder = 0, frustumCulled = true, stencilRef = 0, ...rest } = {}) {
         super();
 
         if (rest.device) {
@@ -25,6 +25,7 @@ export class Mesh extends Transform {
         this.manualRender = manualRender;
         this.renderOrder = renderOrder;
         this.frustumCulled = frustumCulled;
+        this.stencilRef = stencilRef;
         this.beforeRenderCallbacks = new Set();
         this.afterRenderCallbacks = new Set();
 
@@ -48,6 +49,30 @@ export class Mesh extends Transform {
         this._derivedMask = 0;
     }
 
+    // The reference state.stencilFront/stencilBack compare against and 'replace'
+    // writes; set per draw (setStencilReference), so changing it builds nothing.
+    // Every WebGPU stencil format is 8-bit: above 255 only the low 8 bits count
+    // (256 acts as 0), so keep those and say so. Negative or non-finite would make
+    // setStencilReference throw mid-pass (EnforceRange): throw here instead.
+    get stencilRef() {
+        return this._stencilRef;
+    }
+
+    set stencilRef(ref) {
+        if (!Number.isFinite(ref) || ref < 0) {
+            throw new Error(`[mesh ${this.label}] stencilRef must be a non-negative number (0..255: the stencil is 8-bit), got ${ref}`);
+        }
+        let r = Math.trunc(ref);
+        if (r > 0xff) {
+            if (!this._stencilRefWarned) {
+                this._stencilRefWarned = true;
+                console.warn(`[mesh ${this.label}] stencilRef ${ref} is beyond the 8-bit stencil — only the low 8 bits count: using ${r & 0xff}`);
+            }
+            r &= 0xff;
+        }
+        this._stencilRef = r;
+    }
+
     get state() {
         return this._state;
     }
@@ -57,6 +82,9 @@ export class Mesh extends Transform {
     set state(state) {
         if (!state) state = NO_STATE;
         if (state.blending) deepFreeze(state.blending);
+        if (state.stencilFront) deepFreeze(state.stencilFront);
+        if (state.stencilBack) deepFreeze(state.stencilBack);
+        this._stencil = !!(state.stencilFront || state.stencilBack);
         this._state = Object.freeze(state);
     }
 
@@ -117,6 +145,15 @@ export class Mesh extends Transform {
         }
         const groups = this._bindGroups;
         setBindGroup(pass, bound, 0, groups[0] ?? renderer.emptyBindGroup);
+        // a pass starts at reference 0; bundle encoders have no setStencilReference
+        if (this._stencil) {
+            const ref = this._stencilRef;
+            if (!bound) pass.setStencilReference?.(ref);
+            else if (bound.stencilRef !== ref) {
+                pass.setStencilReference(ref);
+                bound.stencilRef = ref;
+            }
+        }
         _offsets[0] = cameraOffset;
         _offsets[1] = objectOffset;
         // after writeObject: it may grow the buffer (new bind group)
@@ -162,6 +199,8 @@ export class BoundState {
         this.vertex.length = 0;
         this.index = null;
         this.indexFormat = null;
+        // executeBundles keeps it; reset() at a pass start matches the pass's 0
+        this.stencilRef = 0;
         return this;
     }
 }

@@ -5,7 +5,7 @@ import { applyOverrideConstants } from '@utils/wgslOverrides';
 
 // Wraps a compute module: one pipeline per entry point, keyed by name in this.kernels.
 export class ComputeShader {
-    constructor(gpu, { label = '', code = ``, layout = 'auto', constants = {}, size = 0 } = {}) {
+    constructor(gpu, { label = '', code = ``, layout = 'auto', constants = {}, size = 0, async = false } = {}) {
         if (!gpu) throw new Error(`[compute-shader ${label}] no webgpu context (gpu) provided`);
 
         this.label = label;
@@ -16,7 +16,13 @@ export class ComputeShader {
         // kernels object reference stays stable across reloads; only its
         // pipeline values get swapped. Callers should read kernels[name]
         // (or findKernel) at dispatch time rather than caching the value.
+        // `async`: every value is null until `ready` (dispatch skips a null kernel).
         this.kernels = {};
+        // bumped by every build: async results that started before it are dropped
+        this._builds = 0;
+        // resolves to this once the kernels are in. Never rejects: a kernel that
+        // fails to compile is reported and stays null.
+        this.ready = Promise.resolve(this);
 
         // stash for hot-reload rebuilds (see ShaderReload.js)
         this._buildOpts = { layout, constants };
@@ -25,7 +31,8 @@ export class ComputeShader {
         this._layouts = {};
 
         try {
-            this.build(code);
+            if (async) this.ready = this._compileAsync(this._prepare(code));
+            else this.build(code);
         } catch (e) {
             throw new Error(`[compute-shader ${label}] shader build failed: ${e.message}`, { cause: e });
         }
@@ -53,7 +60,17 @@ export class ComputeShader {
 
     // (Re)compiles the module and rebuilds one pipeline per entry point.
     // Mutates this.kernels in place so the object reference stays stable.
+    // Synchronous even on an `async` shader (so hot reload is too).
     build(code) {
+        const descriptors = this._prepare(code);
+        for (const key in descriptors) {
+            this.kernels[key] = this.gpu.device.createComputePipeline(descriptors[key]);
+        }
+    }
+
+    // Module, reflection and layouts: everything but the pipelines, so
+    // bindGroupLayout() works before they exist. Returns entry point -> descriptor.
+    _prepare(code) {
         this.code = code;
 
         const { layout, constants } = this._buildOpts;
@@ -71,19 +88,39 @@ export class ComputeShader {
 
         const { entryPoints } = this.defs;
 
+        this._builds++;
         for (const key in this.kernels) delete this.kernels[key];
         this._layouts = {};
 
-        for (let key in entryPoints) {
-            this.kernels[key] = this.gpu.device.createComputePipeline({
+        const descriptors = {};
+        for (const key in entryPoints) {
+            descriptors[key] = {
                 label: key,
                 layout: layout === 'auto' ? this._pipelineLayout(key) : layout,
                 compute: {
                     module: this.module,
                     entryPoint: key,
                 },
-            });
+            };
         }
+        return descriptors;
+    }
+
+    // Kernels land together once all have settled: a sim never runs half its passes.
+    async _compileAsync(descriptors) {
+        const build = this._builds;
+        const keys = Object.keys(descriptors);
+        for (const key of keys) this.kernels[key] = null;
+
+        const results = await Promise.allSettled(keys.map((key) => this.gpu.device.createComputePipelineAsync(descriptors[key])));
+        // rebuilt (hot reload) or destroyed meanwhile
+        if (build !== this._builds) return this;
+
+        results.forEach(({ value, reason }, i) => {
+            if (value) this.kernels[keys[i]] = value;
+            else console.error(new Error(`[compute-shader ${this.label}] kernel '${keys[i]}' failed to compile: ${reason.message}`, { cause: reason }));
+        });
+        return this;
     }
 
     // For layout:'auto', an explicit pipeline layout per entry point (an 'auto'
@@ -144,6 +181,8 @@ export class ComputeShader {
         const layouts = (this._layouts[kernel] ??= []);
         // caller-supplied pipeline layout: wrap lazily, cached until the next build
         if (!layouts[group] && this._buildOpts.layout !== 'auto' && declaredBindings(this.defs, group).length) {
+            // the raw layout comes from the pipeline
+            if (!this.kernels[kernel]) throw new Error(`[compute ${this.label}] kernel '${kernel}' isn't compiled — with an explicit layout, await ready before bindGroupLayout()`);
             layouts[group] = wrapBindGroupLayout(this.gpu.device, this.kernels[kernel].getBindGroupLayout(group), this.defs, group, `${this.label}-${kernel}`, { entryPoints: [kernel] });
         }
         const layout = layouts[group];
@@ -158,7 +197,10 @@ export class ComputeShader {
         }
 
         if (!kernel) {
-            console.error(`no kernel for ${this.label} found`);
+            // null: still compiling, or failed and already reported. With no null
+            // left in kernels, the caller cached one before `ready`: say so.
+            if (kernel === null && Object.values(this.kernels).includes(null)) return;
+            console.error(`no kernel for ${this.label} found${kernel === null ? ' — read before ready? findKernel() at dispatch' : ''}`);
             return;
         }
 
@@ -207,6 +249,7 @@ export class ComputeShader {
     // registry. Pipelines/layouts have no destroy in WebGPU — refs just drop.
     destroy() {
         this._unregister?.();
+        this._builds++; // drop kernels still compiling
         this.querySet?.destroy();
         this.queryBuffer?.destroy();
         this.queryBufferResult?.destroy();

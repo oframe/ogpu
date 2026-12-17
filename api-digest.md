@@ -29,7 +29,7 @@ Terse public-surface index of `src/` for navigation: read a file’s API without
 
 ### src/core/ComputeShader.js
 - **class ComputeShader**
-  - constructor(gpu, { label = '', code = ``, layout = 'auto', constants = {}, size = 0 } = {})
+  - constructor(gpu, { label = '', code = ``, layout = 'auto', constants = {}, size = 0, async = false } …)
   - build(code)
   - reload(code)
   - isValidKernel(key)

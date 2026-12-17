@@ -1155,12 +1155,19 @@ export interface ComputeShaderOptions {
     /** Override constants, baked into the WGSL source (Safari-safe). */
     constants?: Record<string, number>;
     size?: number;
+    /**
+     * Compile with createComputePipelineAsync: construction doesn't block on the
+     * pipelines. Until `ready`, kernels are null and dispatch skips; layouts and
+     * `defs` work immediately. Default false.
+     */
+    async?: boolean;
 }
 
 export interface DispatchOptions {
     /** External compute pass to record into (dispatch won't begin/end its own). */
     pass?: GPUComputePassEncoder | null;
-    kernel: GPUComputePipeline;
+    /** null (an `async` kernel still compiling, or one that failed) skips the dispatch. */
+    kernel: GPUComputePipeline | null;
     bindGroup: GPUBindGroup;
     bindGroupIndex?: number;
     /** [x, y?, z?] workgroup counts. */
@@ -1178,8 +1185,16 @@ export class ComputeShader {
     code: string;
     module: GPUShaderModule;
     defs: ShaderDefs;
-    /** Entry-point name → compute pipeline. Object reference stays stable across reloads. */
+    /**
+     * Entry-point name → compute pipeline. Object reference stays stable across reloads.
+     * With `async`, values are null until `ready` (and stay null if the kernel failed).
+     */
     kernels: Record<string, GPUComputePipeline>;
+    /**
+     * Resolves to this once every kernel has compiled; already resolved unless
+     * `async`. Never rejects: a kernel that fails is reported and stays null.
+     */
+    readonly ready: Promise<this>;
     /** Present only when the device has 'timestamp-query'. */
     querySet?: GPUQuerySet | null;
     queryBuffer?: GPUBuffer | null;
@@ -1190,7 +1205,7 @@ export class ComputeShader {
     /** Hot-reload entry point. */
     reload(code: string): void;
     isValidKernel(key: string): boolean;
-    findKernel(key: string): GPUComputePipeline | undefined;
+    findKernel(key: string): GPUComputePipeline | null | undefined;
     /**
      * The BindGroupLayout of one kernel's group. Both arguments are required: a
      * kernel (entry-point) name and a group index; anything else throws. Holds only

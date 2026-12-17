@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Async compute compile.** `new ComputeShader(gpu, { code, async: true })` builds its pipelines
+  with `createComputePipelineAsync`, so construction doesn't stall on them. `defs`,
+  `bindGroupLayout()` and bind groups work immediately; `kernels` are `null` until
+  `compute.ready` and `dispatch` skips them meanwhile, so await `ready` before a one-shot
+  dispatch. Kernels land together; a failed one is reported and stays `null`. The default is
+  still synchronous (there `ready` is already resolved).
+
 ## 0.21.0
 
 Stencil buffering.

@@ -597,6 +597,26 @@ is dropped like any declared name outside the layout.
 not guaranteed). Pass `timing: true` to add timestamp writes; it silently no-ops
 without the feature, and only times passes `dispatch` creates itself.
 
+### `async: true`
+
+`new ComputeShader(gpu, { code, async: true })` builds the pipelines with
+`createComputePipelineAsync`, so a large module doesn't stall the first frames.
+Reflection and layouts stay synchronous: `defs`, `bindGroupLayout()` and bind
+groups work right after construction (except with an explicit caller `layout`,
+whose raw layout comes from the pipeline: `await ready` first, or it throws).
+
+- Kernels are `null` until `ready`, and `dispatch` skips a `null` kernel silently.
+  They land together, so a sim never runs half its passes. Anything that must run
+  once (a bake, an init pass) has to `await compute.ready`: a skipped dispatch
+  isn't replayed. Same for code that calls `setPipeline(kernel)` itself.
+- Never cache a kernel in the constructor: it would be the `null` from before
+  `ready`. `dispatch` logs that case once every kernel is in.
+- `ready` never rejects. `createComputePipelineAsync` rejects instead of raising a
+  device error, so ComputeShader reports each failed kernel itself and leaves it `null`.
+- `build()` / hot reload stay synchronous; a reload during the compile wins
+  (`_builds` drops the older results).
+- To hold the boot overlay: `renderer.trackCompile(compute.ready)`.
+
 ## Texture — async vs sync construction
 
 Passing `src` (URL string or ImageBitmap) takes the async path: `this.texture`

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.22.0
+
+Async compute compile.
 
 ### Added
 
